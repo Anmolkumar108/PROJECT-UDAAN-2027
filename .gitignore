@@ -1,41 +1,45 @@
-# Dependencies
-node_modules/
-.pnp
-.pnp.js
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
-# Environment & Secrets
+# Environment
 .env
-.env.*
-!.env.example
+.env.local
 
-# Local Role Marker (per developer machine - NEVER commit)
-.my-role
+# Database & local data
+data/*.db
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+data/*.sqlite
+data/*.sqlite3
+backups/*.db
+backups/*.json
+backups/*.zip
 
-# Build & Outputs
-dist/
-build/
-coverage/
-*.tsbuildinfo
-
-# Local Databases
-*.db
-*.db-journal
-*.sqlite
-*.sqlite3
-prisma/dev.db*
-
-# Logs
-logs/
-*.log
-npm-debug.log*
-pnpm-debug.log*
-yarn-debug.log*
-
-# OS & Editor
-.DS_Store
-Thumbs.db
-.vscode/*
-!.vscode/extensions.json
+# IDE
+.vscode/
 .idea/
 *.swp
 *.swo
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log
+logs/
+
+# Frontend temp
+node_modules/
