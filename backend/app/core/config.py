@@ -1,3 +1,5 @@
+import os
+import tempfile
 from functools import lru_cache
 from pathlib import Path
 from typing import List
@@ -5,10 +7,24 @@ from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-# Project root is two levels above backend/app/core/config.py
+# Project root is three levels above backend/app/core/config.py
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 BACKEND_DIR = PROJECT_ROOT / "backend"
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
+
+# Detect serverless environments where the project root filesystem is read-only (e.g., Vercel)
+IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
+DEFAULT_STORAGE_ROOT = Path(tempfile.gettempdir()) / "udaan_2027" if IS_VERCEL else PROJECT_ROOT
+
+
+def _default_database_url() -> str:
+    env_url = os.environ.get("DATABASE_URL")
+    if env_url:
+        if env_url.startswith("postgres://"):
+            return env_url.replace("postgres://", "postgresql://", 1)
+        return env_url
+    db_file = (DEFAULT_STORAGE_ROOT / "data" / "udaan_2027.db").as_posix()
+    return f"sqlite:///{db_file}"
 
 
 class Settings(BaseSettings):
@@ -16,18 +32,18 @@ class Settings(BaseSettings):
 
     APP_NAME: str = "UDAAN 2027"
     APP_TAGLINE: str = "365 Days. One Mission. One Transformation."
-    APP_ENV: str = "development"
-    APP_DEBUG: bool = True
+    APP_ENV: str = "production" if IS_VERCEL else "development"
+    APP_DEBUG: bool = not IS_VERCEL
     APP_HOST: str = "127.0.0.1"
     APP_PORT: int = 8000
     APP_TIMEZONE: str = "Asia/Kolkata"
 
-    DATABASE_URL: str = f"sqlite:///{(PROJECT_ROOT / 'data' / 'udaan_2027.db').as_posix()}"
-    DATA_DIR: Path = PROJECT_ROOT / "data"
-    BACKUP_DIR: Path = PROJECT_ROOT / "backups"
+    DATABASE_URL: str = _default_database_url()
+    DATA_DIR: Path = DEFAULT_STORAGE_ROOT / "data"
+    BACKUP_DIR: Path = DEFAULT_STORAGE_ROOT / "backups"
 
     DEFAULT_DAILY_STUDY_TARGET_HOURS: float = 6.0
-    ALLOWED_ORIGINS: str = (
+    ALLOWED_ORIGINS: str = "*" if IS_VERCEL else (
         "http://127.0.0.1:8000,http://localhost:8000,"
         "http://127.0.0.1:5500,http://localhost:5500"
     )
@@ -59,6 +75,27 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     settings = Settings()
-    settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
-    settings.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    if settings.DATABASE_URL.startswith("postgres://"):
+        settings.DATABASE_URL = settings.DATABASE_URL.replace("postgres://", "postgresql://", 1)
+
+    for directory in (settings.DATA_DIR, settings.BACKUP_DIR):
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            # Read-only serverless filesystem fallback
+            pass
+
+    if settings.DATABASE_URL.startswith("sqlite:///"):
+        db_path = settings.sqlite_db_path
+        if db_path is not None:
+            try:
+                db_path.parent.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                fallback_dir = Path(tempfile.gettempdir()) / "udaan_2027" / "data"
+                fallback_dir.mkdir(parents=True, exist_ok=True)
+                settings.DATA_DIR = fallback_dir
+                settings.BACKUP_DIR = Path(tempfile.gettempdir()) / "udaan_2027" / "backups"
+                settings.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+                settings.DATABASE_URL = f"sqlite:///{(fallback_dir / 'udaan_2027.db').as_posix()}"
+
     return settings

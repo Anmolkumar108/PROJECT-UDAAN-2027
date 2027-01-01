@@ -1,7 +1,7 @@
 """UDAAN 2027 — FastAPI Application Entrypoint."""
 
 from contextlib import asynccontextmanager
-from pathlib import Path
+import threading
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,16 +31,30 @@ from app.services.seed_service import seed_roadmap_and_year
 
 settings = get_settings()
 
+_db_init_lock = threading.Lock()
+_db_initialized = False
+
+
+def ensure_db_initialized() -> None:
+    """Safely create tables & idempotently seed once (works with or without ASGI lifespan)."""
+    global _db_initialized
+    if _db_initialized:
+        return
+    with _db_init_lock:
+        if _db_initialized:
+            return
+        Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
+        try:
+            seed_roadmap_and_year(db, year=settings.MISSION_YEAR)
+        finally:
+            db.close()
+        _db_initialized = True
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Ensure tables exist and idempotently seed the 2027 roadmap and 365 daily plans."""
-    Base.metadata.create_all(bind=engine)
-    db = SessionLocal()
-    try:
-        seed_roadmap_and_year(db, year=settings.MISSION_YEAR)
-    finally:
-        db.close()
+    ensure_db_initialized()
     yield
 
 
@@ -60,10 +74,18 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
-    allow_credentials=True,
+    allow_credentials=settings.cors_origins != ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def _lazy_init_middleware(request: Request, call_next):
+    # Guarantees /tmp SQLite is initialized even if a serverless host skips lifespan startup
+    if request.url.path.startswith("/api/"):
+        ensure_db_initialized()
+    return await call_next(request)
 
 
 @app.exception_handler(UdaanException)

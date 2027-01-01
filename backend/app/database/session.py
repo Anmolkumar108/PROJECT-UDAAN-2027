@@ -3,7 +3,7 @@ from collections.abc import Generator
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import get_settings
+from app.core.config import IS_VERCEL, get_settings
 
 settings = get_settings()
 
@@ -22,12 +22,17 @@ engine = create_engine(
 
 @event.listens_for(engine, "connect")
 def _set_sqlite_pragma(dbapi_connection, connection_record) -> None:
-    """Enable foreign key enforcement and WAL mode for safer concurrent reads."""
+    """Enable foreign key enforcement and WAL mode (safe fallback on serverless /tmp)."""
     if settings.DATABASE_URL.startswith("sqlite"):
         cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.execute("PRAGMA journal_mode=WAL")
-        cursor.close()
+        try:
+            cursor.execute("PRAGMA foreign_keys=ON")
+            if not IS_VERCEL:
+                cursor.execute("PRAGMA journal_mode=WAL")
+        except Exception:
+            pass
+        finally:
+            cursor.close()
 
 
 SessionLocal = sessionmaker(
